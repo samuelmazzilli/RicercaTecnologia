@@ -723,7 +723,7 @@
       <button class="dev-tab" data-devtab="console" type="button">Console</button>
     </div>
 
-    <!-- TAB 0: AI FEATURE BUILDER (powered by gemini-helium via Netlify Proxy) -->
+    <!-- TAB 0: AI FEATURE BUILDER (powered by gemini-helium via Vercel Proxy) -->
     <div id="devtab-builder" class="dev-body active">
       <div class="dev-section">
         <div class="dev-row">
@@ -861,15 +861,15 @@
     <div id="devtab-api" class="dev-body">
       <div class="dev-section">
         <span class="dev-label">Modalità API</span>
-        <div class="dev-pre" style="color:var(--dev-green);">Proxy Netlify attivo: /.netlify/functions/gemini</div>
+        <div class="dev-pre" style="color:var(--dev-green);">Proxy Vercel attivo: /api/gemini</div>
       </div>
 
       <div class="dev-section">
         <div class="dev-row">
           <span class="dev-label">Override Chiavi locali (opzionale, 1/riga)</span>
-          <button id="dev-test-keys" class="dev-btn-sm" type="button">Testa chiavi</button>
+          <button id="dev-test-keys" class="dev-btn-sm" type="button">Testa proxy</button>
         </div>
-        <textarea id="dev-keys-override" class="dev-textarea" rows="2" placeholder="Lascia vuoto per usare il proxy sicuro di Netlify"></textarea>
+        <textarea id="dev-keys-override" class="dev-textarea" rows="2" placeholder="Lascia vuoto per usare il proxy sicuro di Vercel"></textarea>
         <div id="dev-keys-result" class="dev-pre" style="display:none;"></div>
       </div>
 
@@ -1120,8 +1120,8 @@
     const db = getFirestore(app);
     const chatsCol = collection(db, "chats");
 
-    // Nessuna chiave API nel client: tutte le chiamate passano dal proxy Netlify
-    const NETLIFY_GEMINI_PROXY = "/.netlify/functions/gemini";
+    // Nessuna chiave API nel client: tutte le chiamate passano dal proxy Vercel (/api/gemini)
+    const GEMINI_PROXY = "/api/gemini";
     let activeModel = "gemini-3.5-flash-lite";
     const BUILDER_MODEL = "gemini-helium";
     const ECOLOGITS_ENDPOINT = "https://api.ecologits.ai/v1beta/estimations";
@@ -1277,7 +1277,7 @@
     if (typeof window.marked !== "undefined") window.marked.setOptions({ gfm: true, breaks: true });
 
     /* ==========================================================
-       AI FEATURE BUILDER & LIVE DEMO ENGINE (gemini-helium via Netlify)
+       AI FEATURE BUILDER & LIVE DEMO ENGINE (gemini-helium via Vercel)
        ========================================================== */
     const BUILDER_SYSTEM_PROMPT = `Sei un ingegnere front-end esperto incaricato di aggiungere nuove funzioni live a una web app chat AI in single-file HTML.
 Struttura DOM e variabili CSS disponibili nella pagina:
@@ -1369,7 +1369,7 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
         if (!data) throw lastErr;
       } else {
         devLog(`Builder PROXY ${BUILDER_MODEL}`);
-        const res = await fetch(NETLIFY_GEMINI_PROXY, {
+        const res = await fetch(GEMINI_PROXY, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ model: BUILDER_MODEL, payload })
@@ -1838,14 +1838,14 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
       if (!keys.length) {
         const t0 = performance.now();
         try {
-          const res = await fetch(NETLIFY_GEMINI_PROXY, {
+          const res = await fetch(GEMINI_PROXY, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ model: activeModel, payload: { contents: [{ role: "user", parts: [{ text: "ping" }] }] } })
           });
-          devKeysResultEl.textContent = `Proxy Netlify: ${res.ok ? "OK" : "ERR"} HTTP ${res.status} (${Math.round(performance.now() - t0)} ms)`;
+          devKeysResultEl.textContent = `Proxy Vercel: ${res.ok ? "OK" : "ERR"} HTTP ${res.status} (${Math.round(performance.now() - t0)} ms)`;
         } catch (err) {
-          devKeysResultEl.textContent = `Proxy Netlify ERRORE: ${err.message}`;
+          devKeysResultEl.textContent = `Proxy Vercel ERRORE: ${err.message}`;
         }
         return;
       }
@@ -2249,7 +2249,7 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
         return mockData;
       }
 
-      // Se ci sono chiavi di override nei DevTools usa quelle, altrimenti usa il proxy sicuro di Netlify
+      // Se ci sono chiavi di override nei DevTools usa quelle, altrimenti usa il proxy sicuro di Vercel
       const overrideKeys = getOverrideApiKeys();
       if (overrideKeys.length) {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent`;
@@ -2268,7 +2268,7 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
       }
 
       devLog(`PROXY ${activeModel}`);
-      const res = await fetch(NETLIFY_GEMINI_PROXY, {
+      const res = await fetch(GEMINI_PROXY, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: activeModel, payload: bodyPayload })
