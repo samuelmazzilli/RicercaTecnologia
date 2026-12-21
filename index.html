@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gemini Chat + EcoLogits</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/github-dark.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --surface: #181b22;
+      --code-bg: #12151b;
+      --code-header: #1c2029;
+      --border: #2a2f3a;
+      --text: #e6e8ec;
+      --muted: #8b93a5;
+      --accent: #60a5fa;
+      --accent-glow: rgba(96, 165, 250, 0.35);
+      --user-bg: #2563eb;
+      --bot-bg: #1e222b;
+      --error-bg: #3b1c22;
+      --error-text: #fca5a5;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      overflow: hidden;
+    }
+
+    /* Header sticky statistiche */
+    #stats-header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      width: 100%;
+      flex-shrink: 0;
+      background: rgba(24, 27, 34, 0.85);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .stats-inner {
+      width: 100%;
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 10px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .stats-eco {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      font-size: 12.5px;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(42, 47, 58, 0.7);
+    }
+
+    .stats-eco-label {
+      color: var(--muted);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-weight: 600;
+    }
+
+    .stats-eco-values {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .eco-metric {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: color 0.35s ease, text-shadow 0.35s ease;
+    }
+
+    .eco-metric.pulse {
+      color: #fff;
+      text-shadow: 0 0 10px var(--accent-glow);
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .stat-box {
+      background: rgba(15, 17, 21, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-variant-numeric: tabular-nums;
+      transition: border-color 0.35s ease, box-shadow 0.35s ease;
+    }
+
+    .stat-box.pulse {
+      border-color: rgba(96, 165, 250, 0.5);
+      box-shadow: 0 0 12px rgba(37, 99, 235, 0.15);
+    }
+
+    .stat-title {
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .stat-vals {
+      font-size: 12.5px;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .stat-vals span {
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    /* Area chat con scrollbar sottile */
+    #chat {
+      width: 100%;
+      max-width: 780px;
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      scroll-behavior: smooth;
+    }
+
+    #chat::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    #chat::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    #chat::-webkit-scrollbar-thumb {
+      background: rgba(139, 147, 165, 0.25);
+      border-radius: 99px;
+    }
+
+    #chat::-webkit-scrollbar-thumb:hover {
+      background: rgba(139, 147, 165, 0.45);
+    }
+
+    /* Stato iniziale minimal */
+    #empty-state {
+      margin: auto;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+      opacity: 0.75;
+      transition: opacity 0.3s ease, transform 0.3s ease;
+      user-select: none;
+    }
+
+    #empty-state.hidden {
+      opacity: 0;
+      transform: translateY(-8px);
+      pointer-events: none;
+    }
+
+    /* Entrata fluida dei messaggi */
+    @keyframes msgEnter {
+      from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.985);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .msg-wrap {
+      display: flex;
+      flex-direction: column;
+      animation: msgEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .msg-wrap.user {
+      align-self: flex-end;
+      align-items: flex-end;
+      max-width: 82%;
+    }
+
+    .msg-wrap.model {
+      align-self: flex-start;
+      align-items: flex-start;
+      max-width: 92%;
+    }
+
+    .msg-wrap.error {
+      align-self: center;
+      max-width: 100%;
+    }
+
+    .msg {
+      padding: 12px 16px;
+      border-radius: 14px;
+      line-height: 1.6;
+      font-size: 15px;
+      word-wrap: break-word;
+      max-width: 100%;
+    }
+
+    .msg.user {
+      background: var(--user-bg);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+      white-space: pre-wrap;
+    }
+
+    .msg.model {
+      background: var(--bot-bg);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+    }
+
+    .msg.error {
+      background: var(--error-bg);
+      color: var(--error-text);
+      font-size: 14px;
+      white-space: pre-wrap;
+    }
+
+    /* Animazione unica dei 3 puntini (onda elastica + morphing luminoso) */
+    .msg.loading {
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .typing-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 18px;
+    }
+
+    .typing-dots span {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent-glow);
+      animation: liquidPulse 1.35s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+    }
+
+    .typing-dots span:nth-child(1) { animation-delay: 0s; }
+    .typing-dots span:nth-child(2) { animation-delay: 0.18s; }
+    .typing-dots span:nth-child(3) { animation-delay: 0.36s; }
+
+    @keyframes liquidPulse {
+      0%, 100% {
+        transform: translateY(0) scale(0.75);
+        opacity: 0.35;
+        background: var(--muted);
+        box-shadow: none;
+      }
+      40% {
+        transform: translateY(-6px) scale(1.22, 0.92);
+        opacity: 1;
+        background: var(--accent);
+        box-shadow: 0 4px 12px var(--accent-glow);
+      }
+      65% {
+        transform: translateY(2px) scale(0.9, 1.1);
+        opacity: 0.7;
+      }
+    }
+
+    /* Stili Markdown (stile Gemini) */
+    .msg.model > *:first-child { margin-top: 0; }
+    .msg.model > *:last-child { margin-bottom: 0; }
+
+    .msg.model p { margin: 0.65em 0; }
+
+    .msg.model h1,
+    .msg.model h2,
+    .msg.model h3,
+    .msg.model h4 {
+      margin: 1.1em 0 0.45em;
+      font-weight: 600;
+      line-height: 1.3;
+      color: #f3f4f6;
+    }
+
+    .msg.model h1 { font-size: 1.35em; }
+    .msg.model h2 { font-size: 1.2em; }
+    .msg.model h3 { font-size: 1.08em; }
+
+    .msg.model ul,
+    .msg.model ol {
+      margin: 0.6em 0;
+      padding-left: 1.45em;
+    }
+
+    .msg.model li { margin: 0.3em 0; }
+    .msg.model li > p { margin: 0.25em 0; }
+
+    .msg.model strong {
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .msg.model a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .msg.model a:hover { text-decoration: underline; }
+
+    .msg.model hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 1em 0;
+    }
+
+    .msg.model blockquote {
+      margin: 0.75em 0;
+      padding: 0.4em 0.9em;
+      border-left: 3px solid var(--accent);
+      background: rgba(255, 255, 255, 0.03);
+      color: #cbd5e1;
+      border-radius: 0 8px 8px 0;
+    }
+
+    .msg.model code:not(pre code) {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88em;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 0.15em 0.4em;
+      border-radius: 6px;
+      color: #e2e8f0;
+    }
+
+    /* Blocchi di codice */
+    .code-block {
+      margin: 0.85em 0;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--code-bg);
+    }
+
+    .code-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 12px;
+      background: var(--code-header);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .copy-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .copy-btn:hover {
+      color: var(--text);
+      border-color: var(--muted);
+    }
+
+    .copy-btn.copied {
+      color: #4ade80;
+      border-color: rgba(74, 222, 128, 0.4);
+    }
+
+    .code-block pre {
+      margin: 0;
+      padding: 12px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+
+    .code-block pre code.hljs {
+      background: transparent;
+      padding: 0;
+    }
+
+    /* Tabelle responsive */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      margin: 0.8em 0;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+
+    .msg.model table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    .msg.model th,
+    .msg.model td {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+
+    .msg.model th {
+      background: rgba(255, 255, 255, 0.04);
+      font-weight: 600;
+      color: #f3f4f6;
+    }
+
+    .msg.model tr:last-child td { border-bottom: none; }
+
+    /* Riga consumi sotto il messaggio */
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(3px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .eco-line {
+      margin-top: 6px;
+      padding-left: 4px;
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      animation: fadeIn 0.35s ease both;
+    }
+
+    /* Barra di input */
+    #input-area {
+      width: 100%;
+      max-width: 780px;
+      padding: 12px 16px 20px;
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+    }
+
+    #prompt {
+      flex: 1;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 15px;
+      font-family: inherit;
+      font-size: 15px;
+      resize: none;
+      max-height: 160px;
+      outline: none;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    #prompt:focus {
+      border-color: var(--user-bg);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+    }
+
+    #send {
+      background: var(--user-bg);
+      color: #fff;
+      border: none;
+      border-radius: 14px;
+      padding: 0 18px;
+      font-size: 15px;
+      font-weight: 500;
+      cursor: pointer;
+      height: 46px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.15s ease, background 0.2s ease, opacity 0.2s ease;
+    }
+
+    #send:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+
+    #send:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+
+    #send:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    #send svg {
+      width: 17px;
+      height: 17px;
+    }
+  </style>
+</head>
+<body>
+
+  <header id="stats-header">
+    <div class="stats-inner">
+      <div class="stats-eco">
+        <span class="stats-eco-label">Consumi totali</span>
+        <div class="stats-eco-values">
+          <span class="eco-metric" id="stat-energy">⚡ 0 Wh</span>
+          <span class="eco-metric" id="stat-co2">🔥 0 g CO₂</span>
+          <span class="eco-metric" id="stat-water">💧 0 mL</span>
+        </div>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-box" id="box-total">
+          <span class="stat-title">Totali</span>
+          <div class="stat-vals" id="stat-total">0 <span>msg</span> · 0 <span>tok</span></div>
+        </div>
+        <div class="stat-box" id="box-input">
+          <span class="stat-title">Input</span>
+          <div class="stat-vals" id="stat-input">0 <span>msg</span> · 0 <span>tok</span></div>
+        </div>
+        <div class="stat-box" id="box-output">
+          <span class="stat-title">Output</span>
+          <div class="stat-vals" id="stat-output">0 <span>msg</span> · 0 <span>tok</span></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="chat">
+    <div id="empty-state">Inizia una conversazione per monitorare i consumi in tempo reale.</div>
+  </main>
+
+  <form id="input-area">
+    <textarea id="prompt" rows="1" placeholder="Scrivi un messaggio..."></textarea>
+    <button id="send" type="submit" aria-label="Invia">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="22" y1="2" x2="11" y2="13"></line>
+        <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+      </svg>
+    </button>
+  </form>
+
+  <script>
+    // Inserisci qui le tue 2 chiavi API in formato AQ.
+    const API_KEYS = [
+      "",
+      ""
+    ];
+    const MODEL = "gemini-3.5-flash-lite";
+
+    const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+    const ECOLOGITS_ENDPOINT = "https://api.ecologits.ai/v1beta/estimations";
+
+    const chatEl = document.getElementById("chat");
+    const emptyStateEl = document.getElementById("empty-state");
+    const formEl = document.getElementById("input-area");
+    const promptEl = document.getElementById("prompt");
+    const sendBtn = document.getElementById("send");
+
+    const statEnergyEl = document.getElementById("stat-energy");
+    const statCo2El = document.getElementById("stat-co2");
+    const statWaterEl = document.getElementById("stat-water");
+    const statTotalEl = document.getElementById("stat-total");
+    const statInputEl = document.getElementById("stat-input");
+    const statOutputEl = document.getElementById("stat-output");
+
+    const boxTotalEl = document.getElementById("box-total");
+    const boxInputEl = document.getElementById("box-input");
+    const boxOutputEl = document.getElementById("box-output");
+
+    const history = [];
+    let currentKeyIndex = 0;
+
+    // Stato reale e stato visualizzato (per lo scorrimento fluido dei numeri)
+    const stats = {
+      inputMsgs: 0,
+      outputMsgs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      kwh: 0,
+      kgCo2: 0,
+      liters: 0
+    };
+
+    const displayed = { ...stats };
+    let animFrameId = null;
+
+    if (typeof marked !== "undefined") {
+      marked.setOptions({ gfm: true, breaks: true });
+    }
+
+    function formatNum(n) {
+      return Math.round(n).toLocaleString("it-IT");
+    }
+
+    function formatEnergyWh(kwh) {
+      if (kwh <= 0) return "0 Wh";
+      const wh = kwh * 1000;
+      if (wh < 0.01) return `${(wh * 1000).toFixed(1)} mWh`;
+      return `${wh.toFixed(3)} Wh`;
+    }
+
+    function formatCo2(kg) {
+      if (kg <= 0) return "0 g CO₂";
+      const g = kg * 1000;
+      if (g < 0.01) return `${(g * 1000).toFixed(1)} mg CO₂`;
+      return `${g.toFixed(3)} g CO₂`;
+    }
+
+    function formatWater(liters) {
+      if (liters <= 0) return "0 mL";
+      const ml = liters * 1000;
+      if (ml < 0.1) return `${ml.toFixed(2)} mL`;
+      return `${ml.toFixed(1)} mL`;
+    }
+
+    function pulseElement(el) {
+      el.classList.remove("pulse");
+      void el.offsetWidth; // Riavvia la transizione
+      el.classList.add("pulse");
+      setTimeout(() => el.classList.remove("pulse"), 600);
+    }
+
+    function renderStatsSnapshot(s) {
+      const totalMsgs = s.inputMsgs + s.outputMsgs;
+      const totalTokens = s.inputTokens + s.outputTokens;
+
+      statEnergyEl.textContent = `⚡ ${formatEnergyWh(s.kwh)}`;
+      statCo2El.textContent = `🔥 ${formatCo2(s.kgCo2)}`;
+      statWaterEl.textContent = `💧 ${formatWater(s.liters)}`;
+
+      statTotalEl.innerHTML = `${formatNum(totalMsgs)} <span>msg</span> · ${formatNum(totalTokens)} <span>tok</span>`;
+      statInputEl.innerHTML = `${formatNum(s.inputMsgs)} <span>msg</span> · ${formatNum(s.inputTokens)} <span>tok</span>`;
+      statOutputEl.innerHTML = `${formatNum(s.outputMsgs)} <span>msg</span> · ${formatNum(s.outputTokens)} <span>tok</span>`;
+    }
+
+    // Animazione graduale dei numeri con easing cubic-out
+    function animateStatsToTarget(duration = 750) {
+      if (animFrameId) cancelAnimationFrame(animFrameId);
+
+      const startValues = { ...displayed };
+      const targetValues = { ...stats };
+      const startTime = performance.now();
+
+      function step(now) {
+        const progress = Math.min((now - startTime) / duration, 1);
+        const ease = 1 - Math.pow(1 - progress, 3);
+
+        for (const key in targetValues) {
+          displayed[key] = startValues[key] + (targetValues[key] - startValues[key]) * ease;
+        }
+
+        renderStatsSnapshot(displayed);
+
+        if (progress < 1) {
+          animFrameId = requestAnimationFrame(step);
+        } else {
+          Object.assign(displayed, targetValues);
+          renderStatsSnapshot(displayed);
+          animFrameId = null;
+        }
+      }
+
+      animFrameId = requestAnimationFrame(step);
+    }
+
+    function scrollToBottom() {
+      chatEl.scrollTo({ top: chatEl.scrollHeight, behavior: "smooth" });
+    }
+
+    function renderMarkdown(container, markdownText) {
+      if (typeof marked === "undefined" || typeof DOMPurify === "undefined") {
+        container.textContent = markdownText;
+        return;
+      }
+
+      container.innerHTML = DOMPurify.sanitize(marked.parse(markdownText));
+
+      container.querySelectorAll("a").forEach((a) => {
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+      });
+
+      container.querySelectorAll("table").forEach((table) => {
+        const wrapper = document.createElement("div");
+        wrapper.className = "table-wrap";
+        table.parentNode.insertBefore(wrapper, table);
+        wrapper.appendChild(table);
+      });
+
+      container.querySelectorAll("pre").forEach((pre) => {
+        const code = pre.querySelector("code");
+        const langMatch = code?.className.match(/language-([\w-]+)/);
+        const lang = langMatch ? langMatch[1] : "codice";
+
+        if (code && typeof hljs !== "undefined") {
+          hljs.highlightElement(code);
+        }
+
+        const block = document.createElement("div");
+        block.className = "code-block";
+
+        const header = document.createElement("div");
+        header.className = "code-header";
+
+        const langSpan = document.createElement("span");
+        langSpan.textContent = lang;
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "copy-btn";
+        copyBtn.textContent = "Copia";
+        copyBtn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(code ? code.textContent : pre.textContent);
+            copyBtn.textContent = "Copiato!";
+            copyBtn.classList.add("copied");
+            setTimeout(() => {
+              copyBtn.textContent = "Copia";
+              copyBtn.classList.remove("copied");
+            }, 1500);
+          } catch {
+            copyBtn.textContent = "Errore";
+            setTimeout(() => { copyBtn.textContent = "Copia"; }, 1500);
+          }
+        });
+
+        header.appendChild(langSpan);
+        header.appendChild(copyBtn);
+
+        pre.parentNode.insertBefore(block, pre);
+        block.appendChild(header);
+        block.appendChild(pre);
+      });
+    }
+
+    function addMessage(text, type) {
+      if (emptyStateEl && !emptyStateEl.classList.contains("hidden")) {
+        emptyStateEl.classList.add("hidden");
+        setTimeout(() => emptyStateEl.remove(), 300);
+      }
+
+      const wrap = document.createElement("div");
+      wrap.className = `msg-wrap ${type.split(" ")[0]}`;
+
+      const div = document.createElement("div");
+      div.className = `msg ${type}`;
+
+      if (type.includes("loading")) {
+        div.innerHTML = `<div class="typing-dots"><span></span><span></span><span></span></div>`;
+      } else if (type === "model") {
+        renderMarkdown(div, text);
+      } else {
+        div.textContent = text;
+      }
+
+      wrap.appendChild(div);
+      chatEl.appendChild(wrap);
+      scrollToBottom();
+      return wrap;
+    }
+
+    function getMetricValue(metric) {
+      if (metric == null) return null;
+      if (typeof metric === "number") return metric;
+      if (typeof metric.min === "number" && typeof metric.max === "number") {
+        return (metric.min + metric.max) / 2;
+      }
+      if (metric.value != null) return getMetricValue(metric.value);
+      return null;
+    }
+
+    async function fetchEcoLogits(outputTokens, latencySec) {
+      try {
+        const res = await fetch(ECOLOGITS_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            provider: "google_genai",
+            model_name: MODEL,
+            output_token_count: outputTokens,
+            request_latency: Number(latencySec.toFixed(3))
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          console.warn("Errore EcoLogits:", res.status, data);
+          return { error: data.detail || `Errore EcoLogits (${res.status})` };
+        }
+        return { data };
+      } catch (err) {
+        console.warn("Errore di rete EcoLogits:", err);
+        return { error: "EcoLogits non raggiungibile" };
+      }
+    }
+
+    async function requestWithFallback(contents) {
+      const validKeys = API_KEYS.filter(
+        (k) => k && !k.startsWith("INSERISCI_QUI_")
+      );
+
+      if (validKeys.length === 0) {
+        throw new Error("Inserisci almeno una chiave API valida nell'array API_KEYS.");
+      }
+
+      let lastError = null;
+
+      for (let attempt = 0; attempt < validKeys.length; attempt++) {
+        const idx = (currentKeyIndex + attempt) % validKeys.length;
+        const apiKey = validKeys[idx];
+
+        try {
+          const res = await fetch(GEMINI_ENDPOINT, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey
+            },
+            body: JSON.stringify({ contents })
+          });
+
+          const data = await res.json();
+
+          if (res.ok) {
+            currentKeyIndex = idx;
+            return data;
+          }
+
+          lastError = new Error(data.error?.message || `Errore HTTP ${res.status}`);
+          console.warn(`Chiave #${idx + 1} fallita (${res.status}), provo la successiva...`);
+        } catch (err) {
+          lastError = err;
+          console.warn(`Errore di rete con chiave #${idx + 1}, provo la successiva...`);
+        }
+      }
+
+      throw lastError;
+    }
+
+    promptEl.addEventListener("input", () => {
+      promptEl.style.height = "auto";
+      promptEl.style.height = promptEl.scrollHeight + "px";
+    });
+
+    promptEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        formEl.requestSubmit();
+      }
+    });
+
+    formEl.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = promptEl.value.trim();
+      if (!text) return;
+
+      promptEl.value = "";
+      promptEl.style.height = "auto";
+      promptEl.disabled = true;
+      sendBtn.disabled = true;
+
+      addMessage(text, "user");
+      history.push({ role: "user", parts: [{ text }] });
+
+      const loadingWrap = addMessage("", "model loading");
+      const startTime = performance.now();
+
+      try {
+        const data = await requestWithFallback(history);
+        const latencySec = (performance.now() - startTime) / 1000;
+
+        const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || "(Nessuna risposta)";
+        const inputTokens = data.usageMetadata?.promptTokenCount || Math.max(1, Math.round(text.length / 4));
+        const outputTokens = data.usageMetadata?.candidatesTokenCount || Math.max(1, Math.round(reply.length / 4));
+
+        // Aggiorna contatori messaggi e token con animazione fluida
+        stats.inputMsgs += 1;
+        stats.outputMsgs += 1;
+        stats.inputTokens += inputTokens;
+        stats.outputTokens += outputTokens;
+        animateStatsToTarget(650);
+        pulseElement(boxTotalEl);
+        pulseElement(boxInputEl);
+        pulseElement(boxOutputEl);
+
+        loadingWrap.remove();
+        const msgWrap = addMessage(reply, "model");
+        history.push({ role: "model", parts: [{ text: reply }] });
+
+        const ecoEl = document.createElement("div");
+        ecoEl.className = "eco-line";
+        ecoEl.textContent = "Calcolo consumi...";
+        msgWrap.appendChild(ecoEl);
+
+        const ecoResult = await fetchEcoLogits(outputTokens, latencySec);
+        if (ecoResult?.data) {
+          const impacts = ecoResult.data.impacts || ecoResult.data;
+          const parts = [];
+
+          const kwh = getMetricValue(impacts.energy);
+          const kgCo2 = getMetricValue(impacts.gwp);
+          const liters = getMetricValue(impacts.wcf);
+
+          if (kwh != null) {
+            stats.kwh += kwh;
+            parts.push(`⚡ ${formatEnergyWh(kwh)}`);
+            pulseElement(statEnergyEl);
+          }
+          if (kgCo2 != null) {
+            stats.kgCo2 += kgCo2;
+            parts.push(`🔥 ${formatCo2(kgCo2)}`);
+            pulseElement(statCo2El);
+          }
+          if (liters != null) {
+            stats.liters += liters;
+            parts.push(`💧 ${formatWater(liters)}`);
+            pulseElement(statWaterEl);
+          }
+
+          animateStatsToTarget(850);
+
+          if (parts.length) {
+            ecoEl.textContent = parts.join(" · ");
+          } else {
+            console.log("Risposta EcoLogits non riconosciuta:", ecoResult.data);
+            ecoEl.textContent = "Stima non disponibile";
+          }
+        } else {
+          ecoEl.textContent = ecoResult?.error || "EcoLogits non raggiungibile";
+        }
+        scrollToBottom();
+
+      } catch (err) {
+        loadingWrap.remove();
+        history.pop();
+        addMessage(`Errore: ${err.message}`, "error");
+      } finally {
+        promptEl.disabled = false;
+        sendBtn.disabled = false;
+        promptEl.focus();
+      }
+    });
+  </script>
+
+</body>
+</html>
