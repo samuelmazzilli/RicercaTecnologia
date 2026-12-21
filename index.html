@@ -576,16 +576,94 @@
     .code-block pre { margin: 0; padding: 12px; overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; line-height: 1.5; }
     .code-block pre code.hljs { background: transparent; padding: 0; }
 
-    /* Anteprima / Embedding codice */
-    .code-embed-frame {
-      width: 100%;
-      height: 320px;
-      border: none;
-      border-top: 1px solid var(--border);
-      background: #fff;
-      display: none;
+    /* Finestra floating trascinabile e ridimensionabile */
+    .embed-win {
+      position: fixed;
+      top: 90px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(560px, 92vw);
+      height: 400px;
+      min-width: 260px;
+      min-height: 200px;
+      max-width: 96vw;
+      max-height: 90dvh;
+      resize: both;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+      z-index: 48;
+      animation: fadeIn 0.2s ease both;
     }
-    .code-embed-frame.open { display: block; }
+
+    .embed-win.maximized {
+      top: 12px !important;
+      left: 12px !important;
+      transform: none !important;
+      width: calc(100vw - 24px) !important;
+      height: calc(100dvh - 24px) !important;
+      resize: none;
+    }
+
+    .embed-win-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--code-header);
+      border-bottom: 1px solid var(--border);
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+    }
+
+    .embed-win-header:active { cursor: grabbing; }
+
+    .embed-win-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .embed-win-actions { display: flex; align-items: center; gap: 4px; }
+
+    .embed-win-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      border-radius: 6px;
+      width: 26px;
+      height: 26px;
+      font-size: 13px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .embed-win-btn:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+    .embed-win-btn.close:hover { background: rgba(239, 68, 68, 0.2); color: var(--error-text); }
+
+    .embed-win-body {
+      flex: 1;
+      position: relative;
+      background: #fff;
+    }
+    .embed-win-body iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: block;
+    }
+    body.dragging-embed iframe { pointer-events: none; }
 
     .table-wrap { width: 100%; overflow-x: auto; margin: 0.8em 0; border-radius: 8px; border: 1px solid var(--border); }
     .msg.model table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -1401,6 +1479,9 @@
     // Stato conferma rapida eliminazione chat
     let confirmDeleteChatId = null;
     let confirmDeleteTimer = null;
+
+    // Stato z-index finestre floating embed
+    let embedZIndex = 48;
 
     // Stato motore Plugin / Demo Live
     let activeDemo = null;
@@ -2470,6 +2551,115 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
     });
     lightboxEl.addEventListener("click", () => lightboxEl.classList.remove("open"));
 
+    /* Finestra floating trascinabile e ridimensionabile per l'embed del codice */
+    function openFloatingEmbed(rawCode, lang) {
+      const win = document.createElement("div");
+      win.className = "embed-win";
+      win.style.zIndex = String(++embedZIndex);
+
+      const header = document.createElement("div");
+      header.className = "embed-win-header";
+
+      const title = document.createElement("span");
+      title.className = "embed-win-title";
+      title.textContent = `Anteprima · ${lang.toUpperCase()}`;
+
+      const actions = document.createElement("div");
+      actions.className = "embed-win-actions";
+
+      const reloadBtn = document.createElement("button");
+      reloadBtn.type = "button";
+      reloadBtn.className = "embed-win-btn";
+      reloadBtn.title = "Ricarica";
+      reloadBtn.textContent = "↻";
+
+      const maxBtn = document.createElement("button");
+      maxBtn.type = "button";
+      maxBtn.className = "embed-win-btn";
+      maxBtn.title = "Espandi / Ripristina";
+      maxBtn.textContent = "⤢";
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "embed-win-btn close";
+      closeBtn.title = "Chiudi";
+      closeBtn.textContent = "×";
+
+      const body = document.createElement("div");
+      body.className = "embed-win-body";
+
+      const iframe = document.createElement("iframe");
+      iframe.sandbox = "allow-scripts allow-modals allow-forms";
+      const srcdoc = lang.toLowerCase() === "css"
+        ? `<style>${rawCode}</style><div style="padding:16px;font-family:sans-serif">Anteprima CSS</div>`
+        : rawCode;
+      iframe.srcdoc = srcdoc;
+
+      body.appendChild(iframe);
+      actions.appendChild(reloadBtn);
+      actions.appendChild(maxBtn);
+      actions.appendChild(closeBtn);
+      header.appendChild(title);
+      header.appendChild(actions);
+      win.appendChild(header);
+      win.appendChild(body);
+      document.body.appendChild(win);
+
+      win.addEventListener("pointerdown", () => {
+        win.style.zIndex = String(++embedZIndex);
+      });
+
+      reloadBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        iframe.srcdoc = srcdoc;
+      });
+
+      maxBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        win.classList.toggle("maximized");
+      });
+
+      closeBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        win.remove();
+      });
+
+      let dragging = false;
+      let offsetX = 0;
+      let offsetY = 0;
+
+      header.addEventListener("pointerdown", (e) => {
+        if (e.target.closest("button") || win.classList.contains("maximized")) return;
+        dragging = true;
+        const rect = win.getBoundingClientRect();
+        win.style.transform = "none";
+        win.style.left = `${rect.left}px`;
+        win.style.top = `${rect.top}px`;
+        offsetX = e.clientX - rect.left;
+        offsetY = e.clientY - rect.top;
+        document.body.classList.add("dragging-embed");
+        header.setPointerCapture(e.pointerId);
+      });
+
+      header.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const maxLeft = window.innerWidth - 80;
+        const maxTop = window.innerHeight - 48;
+        const nextLeft = Math.max(0, Math.min(e.clientX - offsetX, maxLeft));
+        const nextTop = Math.max(0, Math.min(e.clientY - offsetY, maxTop));
+        win.style.left = `${nextLeft}px`;
+        win.style.top = `${nextTop}px`;
+      });
+
+      const stopDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        document.body.classList.remove("dragging-embed");
+      };
+      header.addEventListener("pointerup", stopDrag);
+      header.addEventListener("pointercancel", stopDrag);
+    }
+
     function renderMarkdown(container, markdownText) {
       if (userProfile.devTools && devRawMdEl.checked) { container.classList.add("raw-md"); container.textContent = markdownText; return; }
       if (typeof window.marked === "undefined" || typeof window.DOMPurify === "undefined") { container.textContent = markdownText; return; }
@@ -2499,7 +2689,6 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
           } catch { copyBtn.textContent = "Errore"; setTimeout(() => { copyBtn.textContent = "Copia"; }, 1500); }
         });
 
-        let iframeEl = null;
         const embeddable = ["html", "htm", "svg", "xml", "css"].includes(lang.toLowerCase());
         if (embeddable) {
           const previewBtn = document.createElement("button");
@@ -2507,18 +2696,8 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
           previewBtn.className = "copy-btn";
           previewBtn.textContent = "Anteprima";
           previewBtn.addEventListener("click", () => {
-            if (!iframeEl) {
-              iframeEl = document.createElement("iframe");
-              iframeEl.className = "code-embed-frame";
-              iframeEl.sandbox = "allow-scripts allow-modals allow-forms";
-              const rawCode = code ? code.textContent : pre.textContent;
-              iframeEl.srcdoc = lang.toLowerCase() === "css"
-                ? `<style>${rawCode}</style><div style="padding:16px;font-family:sans-serif">Anteprima CSS</div>`
-                : rawCode;
-              block.appendChild(iframeEl);
-            }
-            const isOpen = iframeEl.classList.toggle("open");
-            previewBtn.textContent = isOpen ? "Chiudi" : "Anteprima";
+            const rawCode = code ? code.textContent : pre.textContent;
+            openFloatingEmbed(rawCode, lang);
           });
           actions.appendChild(previewBtn);
         }
