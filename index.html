@@ -190,15 +190,28 @@
       cursor: pointer;
       transition: background 0.18s ease, border-color 0.18s ease;
     }
-    .settings-btn:hover { background: var(--surface-hover); border-color: #3a4254; }
+    .settings-btn:hover:not(:disabled) { background: var(--surface-hover); border-color: #3a4254; }
+    .settings-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .settings-btn.primary { background: var(--user-bg); border-color: var(--user-bg); color: #fff; }
-    .settings-btn.primary:hover { background: #1d4ed8; }
+    .settings-btn.primary:hover:not(:disabled) { background: #1d4ed8; }
     .settings-btn.danger { color: var(--error-text); border-color: rgba(252, 165, 165, 0.25); }
-    .settings-btn.danger:hover { background: rgba(239, 68, 68, 0.12); }
+    .settings-btn.danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.12); }
+    .settings-btn.danger-solid { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+    .settings-btn.danger-solid:hover:not(:disabled) { background: #991b1b; }
 
     .settings-msg { font-size: 12.5px; min-height: 16px; }
     .settings-msg.ok { color: var(--dev-green); }
     .settings-msg.err { color: var(--error-text); }
+
+    .danger-zone {
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      background: rgba(59, 28, 34, 0.22);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
 
     /* Switch toggle */
     .switch { position: relative; width: 40px; height: 22px; flex-shrink: 0; }
@@ -666,6 +679,18 @@
           </div>
         </div>
 
+        <!-- CAMBIO USERNAME -->
+        <div class="settings-section">
+          <span class="settings-label">Cambia username</span>
+          <form id="username-form" style="display:flex;flex-direction:column;gap:8px;">
+            <input id="un-new" class="auth-input" type="text" placeholder="Nuovo username (3-24 caratteri)" required>
+            <input id="un-pw" class="auth-input" type="password" placeholder="Password attuale per confermare" required>
+            <button id="un-submit" class="settings-btn primary" type="submit">Aggiorna username</button>
+            <div id="un-msg" class="settings-msg"></div>
+          </form>
+        </div>
+
+        <!-- CAMBIO PASSWORD -->
         <div class="settings-section">
           <span class="settings-label">Cambia password</span>
           <form id="pw-form" style="display:flex;flex-direction:column;gap:8px;">
@@ -683,6 +708,21 @@
             <button id="disable-dev-btn" class="settings-btn" type="button" style="display:none;">Disattiva DevTools</button>
           </div>
           <button id="settings-logout-btn" class="settings-btn danger" type="button">Esci dall'account</button>
+        </div>
+
+        <!-- ELIMINAZIONE ACCOUNT -->
+        <div class="settings-section">
+          <span class="settings-label" style="color:var(--error-text);">Zona pericolosa</span>
+          <div class="danger-zone">
+            <div class="settings-sub" style="margin-top:0;">
+              Elimina definitivamente il tuo account di accesso e la cache locale su questo dispositivo.
+            </div>
+            <form id="delete-account-form" style="display:flex;flex-direction:column;gap:8px;">
+              <input id="del-pw" class="auth-input" type="password" placeholder="Inserisci la password attuale" required>
+              <button id="del-submit" class="settings-btn danger-solid" type="submit">Elimina account definitivamente</button>
+              <div id="del-msg" class="settings-msg"></div>
+            </form>
+          </div>
         </div>
       </div>
     </div>
@@ -861,7 +901,7 @@
     <div id="devtab-api" class="dev-body">
       <div class="dev-section">
         <span class="dev-label">Modalità API</span>
-        <div class="dev-pre" style="color:var(--dev-green);">Proxy Vercel attivo: /api/gemini</div>
+        <div class="dev-pre" style="color:var(--dev-green);">Proxy Vercel attivo: /api/gemini (SSE Stream)</div>
       </div>
 
       <div class="dev-section">
@@ -898,7 +938,7 @@
       <div class="dev-section">
         <span class="dev-label">Modalità test & UI</span>
         <div class="dev-toggle-row">
-          <span>Dry-Run (simula risposta, 0 quota)</span>
+          <span>Dry-Run (simula stream, 0 quota)</span>
           <label class="switch">
             <input type="checkbox" id="dev-dry-run">
             <span class="slider"></span>
@@ -1093,7 +1133,8 @@
       onAuthStateChanged,
       EmailAuthProvider,
       reauthenticateWithCredential,
-      updatePassword
+      updatePassword,
+      deleteUser
     } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
     import {
       getFirestore,
@@ -1156,6 +1197,11 @@
     const setStatEcoEl = document.getElementById("set-stat-eco");
     const prefLangEl = document.getElementById("pref-lang");
     const prefInlineEcoEl = document.getElementById("pref-inline-eco");
+    const usernameForm = document.getElementById("username-form");
+    const unNewEl = document.getElementById("un-new");
+    const unPwEl = document.getElementById("un-pw");
+    const unSubmitBtn = document.getElementById("un-submit");
+    const unMsgEl = document.getElementById("un-msg");
     const pwForm = document.getElementById("pw-form");
     const pwCurrentEl = document.getElementById("pw-current");
     const pwNewEl = document.getElementById("pw-new");
@@ -1164,6 +1210,10 @@
     const exportAllBtn = document.getElementById("export-all-btn");
     const disableDevBtn = document.getElementById("disable-dev-btn");
     const settingsLogoutBtn = document.getElementById("settings-logout-btn");
+    const deleteAccountForm = document.getElementById("delete-account-form");
+    const delPwEl = document.getElementById("del-pw");
+    const delSubmitBtn = document.getElementById("del-submit");
+    const delMsgEl = document.getElementById("del-msg");
 
     const chatEl = document.getElementById("chat");
     const formEl = document.getElementById("input-area");
@@ -1372,7 +1422,7 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
         const res = await fetch(GEMINI_PROXY, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ model: BUILDER_MODEL, payload })
+          body: JSON.stringify({ model: BUILDER_MODEL, payload, stream: false })
         });
         data = await res.json();
         if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
@@ -1685,7 +1735,9 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
       toggleSidebar(false); toggleDevtools(false); togglePopover(false);
       setUsernameEl.textContent = `@${userProfile.username}` + (userProfile.devTools ? " · DEV" : "");
       setUidEl.textContent = `UID: ${currentUser.uid}`;
+      unMsgEl.textContent = ""; usernameForm.reset();
       pwMsgEl.textContent = ""; pwForm.reset();
+      delMsgEl.textContent = ""; deleteAccountForm.reset();
 
       const chats = Object.values(localCache);
       let totMsgs = 0, totTok = 0, totKwh = 0, totCo2 = 0, totWater = 0;
@@ -1715,6 +1767,50 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
       setTimeout(() => { copyUidBtn.textContent = "Copia UID"; }, 1400);
     });
 
+    /* CAMBIO USERNAME */
+    usernameForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!currentUser) return;
+      unMsgEl.textContent = ""; unMsgEl.className = "settings-msg";
+
+      const newUsername = normalizeUsername(unNewEl.value);
+      const curPw = unPwEl.value;
+
+      if (!/^[a-z0-9._-]{3,24}$/.test(newUsername)) {
+        unMsgEl.textContent = "Username: 3-24 caratteri (lettere, numeri, . _ -)";
+        unMsgEl.classList.add("err");
+        return;
+      }
+      if (newUsername === userProfile.username) {
+        unMsgEl.textContent = "Inserisci un username diverso da quello attuale.";
+        unMsgEl.classList.add("err");
+        return;
+      }
+
+      unSubmitBtn.disabled = true;
+      try {
+        const cred = EmailAuthProvider.credential(currentUser.email, curPw);
+        await reauthenticateWithCredential(currentUser, cred);
+        await setDoc(doc(db, "users", currentUser.uid), { username: newUsername }, { merge: true });
+        userProfile.username = newUsername;
+        updateDevToolsUI();
+        setUsernameEl.textContent = `@${newUsername}` + (userProfile.devTools ? " · DEV" : "");
+
+        unMsgEl.textContent = `Username aggiornato a @${newUsername}.`;
+        unMsgEl.classList.add("ok");
+        usernameForm.reset();
+        devLog(`Username aggiornato a @${newUsername}`, "ok");
+      } catch (err) {
+        unMsgEl.textContent = err.code === "auth/invalid-credential" || err.code === "auth/wrong-password"
+          ? "Password attuale errata."
+          : err.message;
+        unMsgEl.classList.add("err");
+      } finally {
+        unSubmitBtn.disabled = false;
+      }
+    });
+
+    /* CAMBIO PASSWORD */
     pwForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!currentUser) return;
@@ -1732,6 +1828,41 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
         pwMsgEl.textContent = err.code === "auth/invalid-credential" || err.code === "auth/wrong-password" ? "Password attuale errata." : err.message;
         pwMsgEl.classList.add("err");
       } finally { pwSubmitBtn.disabled = false; }
+    });
+
+    /* ELIMINAZIONE ACCOUNT */
+    deleteAccountForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!currentUser) return;
+      delMsgEl.textContent = ""; delMsgEl.className = "settings-msg";
+
+      const curPw = delPwEl.value;
+      const confirmed = window.confirm(
+        `Vuoi davvero eliminare definitivamente l'account @${userProfile.username}? Questa operazione non è reversibile.`
+      );
+      if (!confirmed) return;
+
+      delSubmitBtn.disabled = true;
+      const uidToClean = currentUser.uid;
+      try {
+        const cred = EmailAuthProvider.credential(currentUser.email, curPw);
+        await reauthenticateWithCredential(currentUser, cred);
+
+        unmountActiveDemo();
+        unmountAllPlugins();
+        localStorage.removeItem(getCacheKey(uidToClean));
+        localStorage.removeItem(`gemini_eco_plugins_${uidToClean}`);
+
+        await deleteUser(currentUser);
+        closeSettings();
+      } catch (err) {
+        delMsgEl.textContent = err.code === "auth/invalid-credential" || err.code === "auth/wrong-password"
+          ? "Password attuale errata."
+          : err.message;
+        delMsgEl.classList.add("err");
+      } finally {
+        delSubmitBtn.disabled = false;
+      }
     });
 
     exportAllBtn.addEventListener("click", () => {
@@ -1841,7 +1972,7 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
           const res = await fetch(GEMINI_PROXY, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ model: activeModel, payload: { contents: [{ role: "user", parts: [{ text: "ping" }] }] } })
+            body: JSON.stringify({ model: activeModel, payload: { contents: [{ role: "user", parts: [{ text: "ping" }] }] }, stream: false })
           });
           devKeysResultEl.textContent = `Proxy Vercel: ${res.ok ? "OK" : "ERR"} HTTP ${res.status} (${Math.round(performance.now() - t0)} ms)`;
         } catch (err) {
@@ -2121,6 +2252,7 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
     function renderMarkdown(container, markdownText) {
       if (userProfile.devTools && devRawMdEl.checked) { container.classList.add("raw-md"); container.textContent = markdownText; return; }
       if (typeof window.marked === "undefined" || typeof window.DOMPurify === "undefined") { container.textContent = markdownText; return; }
+      container.classList.remove("raw-md");
       container.innerHTML = window.DOMPurify.sanitize(window.marked.parse(markdownText));
       container.querySelectorAll("a").forEach((a) => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
       container.querySelectorAll("table").forEach((table) => {
@@ -2204,7 +2336,56 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
       }
     }
 
-    async function requestWithFallback(fullHistory) {
+    /* ==========================================================
+       STREAMING SSE (risposta passo per passo)
+       ========================================================== */
+    async function consumeSseStream(response, onChunk) {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let fullText = "";
+      let usageMetadata = null;
+      let lastJson = null;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith("data:")) continue;
+          const jsonStr = line.slice(5).trim();
+          if (!jsonStr || jsonStr === "[DONE]") continue;
+
+          try {
+            const parsed = JSON.parse(jsonStr);
+            lastJson = parsed;
+            const delta = parsed.candidates?.[0]?.content?.parts?.[0]?.text || "";
+            if (delta) {
+              fullText += delta;
+              onChunk(fullText);
+            }
+            if (parsed.usageMetadata) {
+              usageMetadata = parsed.usageMetadata;
+            }
+          } catch {
+            // Ignora eventuali frammenti parziali
+          }
+        }
+      }
+
+      return {
+        text: fullText || "(Nessuna risposta)",
+        usageMetadata: usageMetadata || {},
+        raw: lastJson
+      };
+    }
+
+    async function requestStreamWithFallback(fullHistory, onChunk) {
       activeModel = resolveActiveModel();
 
       let contentsToSend = fullHistory;
@@ -2237,49 +2418,64 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
 
       devLastReq.textContent = JSON.stringify(bodyPayload, (k, v) => k === "data" && typeof v === "string" && v.length > 80 ? `[base64 ${v.length} chars]` : v, 2);
 
+      // Dry-run simulato passo per passo
       if (userProfile.devTools && devDryRunEl.checked) {
-        devLog(`DRY-RUN ${activeModel} (${contentsToSend.length} turni)`, "warn");
-        await new Promise((r) => setTimeout(r, 400));
-        const mockData = {
-          candidates: [{ content: { parts: [{ text: `**[DRY-RUN]** Simulazione completata su \`${activeModel}\`.\nTurni inviati: ${contentsToSend.length}.` }] } }],
-          usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 24 }
-        };
+        devLog(`DRY-RUN STREAM ${activeModel}`, "warn");
+        const words = `**[DRY-RUN STREAM]** Simulazione in tempo reale su \`${activeModel}\`.\nTurni inviati: ${contentsToSend.length}.`.split(" ");
+        let acc = "";
+        for (const w of words) {
+          acc += (acc ? " " : "") + w;
+          onChunk(acc);
+          await new Promise((r) => setTimeout(r, 60));
+        }
         devMKey.textContent = `DRY · HTTP 200`;
-        devLastGemini.textContent = JSON.stringify(mockData, null, 2);
-        return mockData;
+        devLastGemini.textContent = JSON.stringify({ dryRun: true }, null, 2);
+        return { text: acc, usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 24 }, raw: { dryRun: true } };
       }
 
-      // Se ci sono chiavi di override nei DevTools usa quelle, altrimenti usa il proxy sicuro di Vercel
+      // Override chiavi dirette (se impostate nei DevTools)
       const overrideKeys = getOverrideApiKeys();
       if (overrideKeys.length) {
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent`;
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:streamGenerateContent?alt=sse`;
         let lastError = null;
         for (let i = 0; i < overrideKeys.length; i++) {
-          devLog(`DIRECT ${activeModel} (Override #${i + 1})`);
+          devLog(`DIRECT STREAM ${activeModel} (Override #${i + 1})`);
           try {
-            const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": overrideKeys[i] }, body: JSON.stringify(bodyPayload) });
-            const data = await res.json();
+            const res = await fetch(endpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "x-goog-api-key": overrideKeys[i] },
+              body: JSON.stringify(bodyPayload)
+            });
             devMKey.textContent = `DIR #${i + 1} · HTTP ${res.status}`;
-            if (res.ok) { devLastGemini.textContent = JSON.stringify(data, null, 2); return data; }
-            lastError = new Error(data.error?.message || `Errore HTTP ${res.status}`);
-          } catch (err) { lastError = err; }
+            if (res.ok) {
+              const result = await consumeSseStream(res, onChunk);
+              devLastGemini.textContent = JSON.stringify(result.raw || {}, null, 2);
+              return result;
+            }
+            const errData = await res.json().catch(() => ({}));
+            lastError = new Error(errData.error?.message || `Errore HTTP ${res.status}`);
+          } catch (err) {
+            lastError = err;
+          }
         }
         throw lastError;
       }
 
-      devLog(`PROXY ${activeModel}`);
+      // Chiamata standard via Proxy Vercel in streaming
+      devLog(`PROXY STREAM ${activeModel}`);
       const res = await fetch(GEMINI_PROXY, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: activeModel, payload: bodyPayload })
+        body: JSON.stringify({ model: activeModel, payload: bodyPayload, stream: true })
       });
-      const data = await res.json();
       devMKey.textContent = `PROXY · HTTP ${res.status}`;
-      if (res.ok) {
-        devLastGemini.textContent = JSON.stringify(data, null, 2);
-        return data;
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error?.message || `Errore HTTP ${res.status}`);
       }
-      throw new Error(data.error?.message || `Errore HTTP ${res.status}`);
+      const result = await consumeSseStream(res, onChunk);
+      devLastGemini.textContent = JSON.stringify(result.raw || {}, null, 2);
+      return result;
     }
 
     promptEl.addEventListener("input", autoResizePrompt);
@@ -2313,13 +2509,31 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
 
       const loadingWrap = addMessage("", "model loading");
       const startTime = performance.now();
+      let msgWrap = null;
+      let msgDiv = null;
 
       try {
-        const data = await requestWithFallback(history);
+        const result = await requestStreamWithFallback(history, (partialText) => {
+          if (!msgWrap) {
+            loadingWrap.remove();
+            msgWrap = addMessage("", "model");
+            msgDiv = msgWrap.querySelector(".msg");
+          }
+          renderMarkdown(msgDiv, partialText);
+          scrollToBottom();
+        });
+
+        if (!msgWrap) {
+          loadingWrap.remove();
+          msgWrap = addMessage(result.text, "model");
+        } else {
+          renderMarkdown(msgDiv, result.text);
+        }
+
         const latencySec = (performance.now() - startTime) / 1000;
-        const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || "(Nessuna risposta)";
-        const inputTokens = data.usageMetadata?.promptTokenCount || Math.max(1, Math.round(text.length / 4));
-        const outputTokens = data.usageMetadata?.candidatesTokenCount || Math.max(1, Math.round(reply.length / 4));
+        const reply = result.text;
+        const inputTokens = result.usageMetadata?.promptTokenCount || Math.max(1, Math.round(text.length / 4));
+        const outputTokens = result.usageMetadata?.candidatesTokenCount || Math.max(1, Math.round(reply.length / 4));
 
         devMLat.textContent = `${Math.round(latencySec * 1000)} ms`;
         devMTps.textContent = `${(outputTokens / Math.max(latencySec, 0.01)).toFixed(1)} tok/s`;
@@ -2327,8 +2541,6 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
         stats.inputMsgs += 1; stats.outputMsgs += 1; stats.inputTokens += inputTokens; stats.outputTokens += outputTokens;
         animateStatsToTarget(650);
 
-        loadingWrap.remove();
-        const msgWrap = addMessage(reply, "model");
         history.push({ role: "model", parts: [{ text: reply }] });
 
         const modelMsgRecord = { role: "model", text: reply, ecoText: "" };
@@ -2365,7 +2577,8 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
           scrollToBottom();
         }
       } catch (err) {
-        loadingWrap.remove(); history.pop();
+        if (loadingWrap.isConnected) loadingWrap.remove();
+        history.pop();
         addMessage(`Errore: ${err.message}`, "error");
         promptEl.disabled = false; sendBtn.disabled = false;
         if (recognition) micBtn.disabled = false;
