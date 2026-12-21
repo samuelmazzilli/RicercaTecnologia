@@ -246,11 +246,40 @@
 
     #chat-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
     .chat-list-empty { text-align: center; color: var(--muted); font-size: 13px; padding: 24px 12px; }
-    .chat-item { padding: 10px 12px; border-radius: 10px; cursor: pointer; transition: background 0.18s ease; }
+    .chat-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.18s ease;
+    }
     .chat-item:hover { background: rgba(255, 255, 255, 0.05); }
     .chat-item.active { background: rgba(37, 99, 235, 0.16); }
+    .chat-item-info { min-width: 0; flex: 1; }
     .chat-item-title { font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .chat-item-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+    .chat-delete-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 16px;
+      line-height: 1;
+      padding: 4px 6px;
+      border-radius: 6px;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+    }
+    .chat-item:hover .chat-delete-btn,
+    .chat-item.active .chat-delete-btn { opacity: 1; }
+    .chat-delete-btn:hover {
+      color: var(--error-text);
+      background: rgba(239, 68, 68, 0.15);
+    }
 
     .sidebar-footer { padding: 12px 14px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .user-badge { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; flex: 1; }
@@ -470,6 +499,25 @@
     .msg-images img { max-width: 220px; max-height: 220px; border-radius: 10px; object-fit: cover; cursor: zoom-in; border: 1px solid rgba(255, 255, 255, 0.18); }
     .msg-img-note { font-size: 12px; opacity: 0.8; font-style: italic; }
 
+    /* Tool immagini */
+    .img-tools-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .img-tool-btn {
+      background: rgba(15, 17, 21, 0.45);
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 8px;
+      padding: 3px 8px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .img-tool-btn:hover { background: rgba(255, 255, 255, 0.16); }
+
     .msg.loading { padding: 10px 4px; display: flex; align-items: center; }
     .typing-dots { display: inline-flex; align-items: center; gap: 7px; height: 18px; }
     .typing-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent-glow); animation: liquidPulse 1.35s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite; }
@@ -498,11 +546,23 @@
 
     .code-block { margin: 0.85em 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: var(--code-bg); }
     .code-header { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; background: var(--code-header); border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+    .code-actions { display: flex; align-items: center; gap: 6px; }
     .copy-btn { background: transparent; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
     .copy-btn:hover { color: var(--text); border-color: var(--muted); }
     .copy-btn.copied { color: #4ade80; border-color: rgba(74, 222, 128, 0.4); }
     .code-block pre { margin: 0; padding: 12px; overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; line-height: 1.5; }
     .code-block pre code.hljs { background: transparent; padding: 0; }
+
+    /* Anteprima / Embedding codice */
+    .code-embed-frame {
+      width: 100%;
+      height: 320px;
+      border: none;
+      border-top: 1px solid var(--border);
+      background: #fff;
+      display: none;
+    }
+    .code-embed-frame.open { display: block; }
 
     .table-wrap { width: 100%; overflow-x: auto; margin: 0.8em 0; border-radius: 8px; border: 1px solid var(--border); }
     .msg.model table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -1143,6 +1203,7 @@
       setDoc,
       getDoc,
       getDocs,
+      deleteDoc,
       query,
       where
     } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
@@ -2078,6 +2139,29 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
       toggleSidebar(false); promptEl.focus();
     }
 
+    async function generateChatTitle(userText, botReply) {
+      const prompt = `Genera un titolo brevissimo (massimo 5 parole, senza virgolette né punto finale, nella stessa lingua del messaggio) che riassuma questa conversazione:\nUtente: ${userText.slice(0, 300)}\nAI: ${botReply.slice(0, 300)}`;
+      const payload = {
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.3, maxOutputTokens: 20 }
+      };
+
+      try {
+        const res = await fetch(GEMINI_PROXY, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: "gemini-3.5-flash-lite", payload, stream: false })
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        const cleaned = raw.replace(/["'«»]/g, "").replace(/\.$/, "").trim();
+        return cleaned ? cleaned.slice(0, 52) : null;
+      } catch {
+        return null;
+      }
+    }
+
     function saveCurrentChatBackground(firstTitle = null) {
       if (!currentUser) return;
       if (!currentChatId) {
@@ -2095,15 +2179,55 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
     function renderChatListFromCache() {
       const chats = Object.values(localCache).sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
       chatListEl.innerHTML = "";
-      if (!chats.length) { chatListEl.innerHTML = `<div class="chat-list-empty">Nessuna chat salvata.</div>`; return; }
+      if (!chats.length) {
+        chatListEl.innerHTML = `<div class="chat-list-empty">Nessuna chat salvata.</div>`;
+        return;
+      }
+
       chats.forEach((data) => {
         const id = data.id;
         const item = document.createElement("div");
         item.className = `chat-item ${id === currentChatId ? "active" : ""}`;
-        const title = document.createElement("div"); title.className = "chat-item-title"; title.textContent = data.title || "Chat senza titolo";
-        const meta = document.createElement("div"); meta.className = "chat-item-meta"; meta.textContent = `${(data.messages || []).length} msg · ⚡ ${formatEnergyWh(data.stats?.kwh || 0)}`;
-        item.appendChild(title); item.appendChild(meta);
-        item.addEventListener("click", () => openChatInstant(id));
+
+        const info = document.createElement("div");
+        info.className = "chat-item-info";
+
+        const title = document.createElement("div");
+        title.className = "chat-item-title";
+        title.textContent = data.title || "Chat senza titolo";
+
+        const meta = document.createElement("div");
+        meta.className = "chat-item-meta";
+        meta.textContent = `${(data.messages || []).length} msg · ⚡ ${formatEnergyWh(data.stats?.kwh || 0)}`;
+
+        info.appendChild(title);
+        info.appendChild(meta);
+        info.addEventListener("click", () => openChatInstant(id));
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "chat-delete-btn";
+        delBtn.textContent = "×";
+        delBtn.title = "Elimina chat";
+        delBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          if (!window.confirm(`Eliminare la chat "${data.title || "senza titolo"}"?`)) return;
+
+          delete localCache[id];
+          persistLocalCache();
+          if (id === currentChatId) startNewChat();
+          renderChatListFromCache();
+
+          try {
+            await deleteDoc(doc(db, "chats", id));
+            devLog(`Chat eliminata da Firestore (${id.slice(0, 6)})`, "warn");
+          } catch (err) {
+            devLog(`Errore eliminazione Firestore: ${err.message}`, "err");
+          }
+        });
+
+        item.appendChild(info);
+        item.appendChild(delBtn);
         chatListEl.appendChild(item);
       });
     }
@@ -2196,7 +2320,7 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
 
     function scrollToBottom() { chatEl.scrollTo({ top: chatEl.scrollHeight, behavior: "smooth" }); }
 
-    /* Immagini */
+    /* Immagini con compressione automatica */
     function guessMimeType(file) {
       if (file.type && file.type.startsWith("image/")) return file.type;
       const name = (file.name || "").toLowerCase();
@@ -2218,18 +2342,45 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
       });
     }
 
-    function handleImageFiles(fileList) {
-      const files = Array.from(fileList).filter((f) => f && (!f.type || f.type.startsWith("image/")));
-      files.forEach((file) => {
+    function compressImageFile(file, maxDim = 1600, quality = 0.82) {
+      return new Promise((resolve) => {
         const reader = new FileReader();
         reader.onload = () => {
-          const dataUrl = reader.result; const base64 = dataUrl.split(",")[1];
-          if (!base64) return;
-          pendingImages.push({ mimeType: guessMimeType(file), base64, dataUrl });
-          renderPreviews();
+          const img = new Image();
+          img.onload = () => {
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              const ratio = Math.min(maxDim / width, maxDim / height);
+              width = Math.round(width * ratio);
+              height = Math.round(height * ratio);
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+            const mime = file.type === "image/png" ? "image/png" : "image/jpeg";
+            const dataUrl = canvas.toDataURL(mime, quality);
+            resolve({ mimeType: mime, base64: dataUrl.split(",")[1], dataUrl });
+          };
+          img.onerror = () => {
+            const dataUrl = reader.result;
+            resolve({ mimeType: guessMimeType(file), base64: dataUrl.split(",")[1], dataUrl });
+          };
+          img.src = reader.result;
         };
         reader.readAsDataURL(file);
       });
+    }
+
+    async function handleImageFiles(fileList) {
+      const files = Array.from(fileList).filter((f) => f && (!f.type || f.type.startsWith("image/")));
+      for (const file of files) {
+        const processed = await compressImageFile(file);
+        if (processed.base64) {
+          pendingImages.push(processed);
+          renderPreviews();
+        }
+      }
     }
 
     fileInput.addEventListener("change", () => { if (fileInput.files.length) { handleImageFiles(fileInput.files); fileInput.value = ""; } });
@@ -2267,6 +2418,8 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
         const block = document.createElement("div"); block.className = "code-block";
         const header = document.createElement("div"); header.className = "code-header";
         const langSpan = document.createElement("span"); langSpan.textContent = lang;
+        const actions = document.createElement("div"); actions.className = "code-actions";
+
         const copyBtn = document.createElement("button"); copyBtn.type = "button"; copyBtn.className = "copy-btn"; copyBtn.textContent = "Copia";
         copyBtn.addEventListener("click", async () => {
           try {
@@ -2275,8 +2428,37 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
             setTimeout(() => { copyBtn.textContent = "Copia"; copyBtn.classList.remove("copied"); }, 1500);
           } catch { copyBtn.textContent = "Errore"; setTimeout(() => { copyBtn.textContent = "Copia"; }, 1500); }
         });
-        header.appendChild(langSpan); header.appendChild(copyBtn);
-        pre.parentNode.insertBefore(block, pre); block.appendChild(header); block.appendChild(pre);
+
+        let iframeEl = null;
+        const embeddable = ["html", "htm", "svg", "xml", "css"].includes(lang.toLowerCase());
+        if (embeddable) {
+          const previewBtn = document.createElement("button");
+          previewBtn.type = "button";
+          previewBtn.className = "copy-btn";
+          previewBtn.textContent = "Anteprima";
+          previewBtn.addEventListener("click", () => {
+            if (!iframeEl) {
+              iframeEl = document.createElement("iframe");
+              iframeEl.className = "code-embed-frame";
+              iframeEl.sandbox = "allow-scripts allow-modals allow-forms";
+              const rawCode = code ? code.textContent : pre.textContent;
+              iframeEl.srcdoc = lang.toLowerCase() === "css"
+                ? `<style>${rawCode}</style><div style="padding:16px;font-family:sans-serif">Anteprima CSS</div>`
+                : rawCode;
+              block.appendChild(iframeEl);
+            }
+            const isOpen = iframeEl.classList.toggle("open");
+            previewBtn.textContent = isOpen ? "Chiudi" : "Anteprima";
+          });
+          actions.appendChild(previewBtn);
+        }
+
+        actions.appendChild(copyBtn);
+        header.appendChild(langSpan);
+        header.appendChild(actions);
+        pre.parentNode.insertBefore(block, pre);
+        block.appendChild(header);
+        block.appendChild(pre);
       });
     }
 
@@ -2299,6 +2481,34 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
             imgGrid.appendChild(el);
           });
           div.appendChild(imgGrid);
+
+          const toolsBar = document.createElement("div");
+          toolsBar.className = "img-tools-bar";
+          const mkTool = (label, handler) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "img-tool-btn";
+            b.textContent = label;
+            b.addEventListener("click", handler);
+            return b;
+          };
+          toolsBar.appendChild(mkTool("Descrivi", () => {
+            promptEl.value = "Descrivi nel dettaglio l'immagine qui sopra.";
+            autoResizePrompt();
+            formEl.requestSubmit();
+          }));
+          toolsBar.appendChild(mkTool("Estrai testo (OCR)", () => {
+            promptEl.value = "Trascrivi esattamente tutto il testo visibile nell'immagine qui sopra.";
+            autoResizePrompt();
+            formEl.requestSubmit();
+          }));
+          toolsBar.appendChild(mkTool("Scarica", () => {
+            const a = document.createElement("a");
+            a.href = images[0].dataUrl;
+            a.download = `immagine_${Date.now()}.png`;
+            a.click();
+          }));
+          div.appendChild(toolsBar);
         } else if (savedImageCount > 0) {
           const note = document.createElement("div"); note.className = "msg-img-note"; note.textContent = `🖼️ ${savedImageCount} immagine/i allegate`; div.appendChild(note);
         }
@@ -2547,6 +2757,16 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
         storedMessages.push({ role: "user", text, imageCount: imagesToSend.length });
         storedMessages.push(modelMsgRecord);
         saveCurrentChatBackground(text || `Immagine (${imagesToSend.length})`);
+
+        if (storedMessages.length === 2) {
+          generateChatTitle(text || "Immagine allegata", reply).then((aiTitle) => {
+            if (aiTitle && currentChatId) {
+              currentChatTitle = aiTitle;
+              saveCurrentChatBackground();
+              if (sidebarEl.classList.contains("open")) renderChatListFromCache();
+            }
+          });
+        }
 
         promptEl.disabled = false; sendBtn.disabled = false;
         if (recognition) micBtn.disabled = false;
