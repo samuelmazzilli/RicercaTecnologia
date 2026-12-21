@@ -232,7 +232,7 @@
     #sidebar-overlay.open { opacity: 1; pointer-events: auto; }
 
     #sidebar {
-      position: fixed; top: 0; left: 0; bottom: 0; z-index: 40; width: 280px; max-width: 82vw;
+      position: fixed; top: 0; left: 0; bottom: 0; z-index: 40; width: 290px; max-width: 84vw;
       background: var(--surface); border-right: 1px solid var(--border);
       display: flex; flex-direction: column; transform: translateX(-100%);
       transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
@@ -251,34 +251,57 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 10px 12px;
+      padding: 10px 10px 10px 12px;
       border-radius: 10px;
       cursor: pointer;
-      transition: background 0.18s ease;
+      transition: background 0.16s ease, opacity 0.18s ease, transform 0.18s ease;
     }
     .chat-item:hover { background: rgba(255, 255, 255, 0.05); }
     .chat-item.active { background: rgba(37, 99, 235, 0.16); }
+    .chat-item.removing {
+      opacity: 0;
+      transform: translateX(-16px);
+      pointer-events: none;
+    }
     .chat-item-info { min-width: 0; flex: 1; }
     .chat-item-title { font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .chat-item-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 
+    /* Eliminazione rapida inline (sempre visibile, conferma a 2 tap senza popup) */
     .chat-delete-btn {
       background: transparent;
-      border: none;
+      border: 1px solid transparent;
       color: var(--muted);
-      font-size: 16px;
+      font-size: 15px;
       line-height: 1;
-      padding: 4px 6px;
-      border-radius: 6px;
+      height: 28px;
+      min-width: 28px;
+      padding: 0 7px;
+      border-radius: 7px;
       cursor: pointer;
-      opacity: 0;
-      transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+      flex-shrink: 0;
+      opacity: 0.72;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.14s ease, color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
     }
-    .chat-item:hover .chat-delete-btn,
-    .chat-item.active .chat-delete-btn { opacity: 1; }
     .chat-delete-btn:hover {
+      opacity: 1;
       color: var(--error-text);
-      background: rgba(239, 68, 68, 0.15);
+      background: rgba(239, 68, 68, 0.14);
+    }
+    .chat-delete-btn.confirming {
+      opacity: 1;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #fff;
+      background: #dc2626;
+      border-color: #ef4444;
+      padding: 0 9px;
+    }
+    .chat-delete-btn.confirming:hover {
+      background: #b91c1c;
     }
 
     .sidebar-footer { padding: 12px 14px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -1375,6 +1398,10 @@
     let storedMessages = [];
     let pendingImages = [];
 
+    // Stato conferma rapida eliminazione chat
+    let confirmDeleteChatId = null;
+    let confirmDeleteTimer = null;
+
     // Stato motore Plugin / Demo Live
     let activeDemo = null;
     const mountedPlugins = new Map();
@@ -2117,11 +2144,15 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
     ecoPillBtn.addEventListener("click", (e) => { e.stopPropagation(); togglePopover(); });
     document.addEventListener("click", (e) => {
       if (!statsPopover.contains(e.target) && !ecoPillBtn.contains(e.target)) togglePopover(false);
+      if (confirmDeleteChatId && !e.target.closest(".chat-delete-btn")) {
+        resetDeleteConfirm();
+      }
     });
 
     function toggleSidebar(open) {
       togglePopover(false);
       if (open) toggleDevtools(false);
+      else resetDeleteConfirm();
       sidebarEl.classList.toggle("open", open);
       sidebarOverlay.classList.toggle("open", open);
       if (open) { renderChatListFromCache(); syncChatsFromFirebase(); }
@@ -2130,6 +2161,15 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
     closeSidebarBtn.addEventListener("click", () => toggleSidebar(false));
     sidebarOverlay.addEventListener("click", () => toggleSidebar(false));
     newChatBtn.addEventListener("click", () => startNewChat());
+
+    function resetDeleteConfirm() {
+      if (confirmDeleteTimer) { clearTimeout(confirmDeleteTimer); confirmDeleteTimer = null; }
+      confirmDeleteChatId = null;
+      chatListEl.querySelectorAll(".chat-delete-btn.confirming").forEach((btn) => {
+        btn.classList.remove("confirming");
+        btn.textContent = "×";
+      });
+    }
 
     function startNewChat() {
       currentChatId = null; currentChatTitle = null; history = []; storedMessages = []; pendingImages = [];
@@ -2207,23 +2247,53 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con questa struttura esatta:
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "chat-delete-btn";
-        delBtn.textContent = "×";
         delBtn.title = "Elimina chat";
-        delBtn.addEventListener("click", async (e) => {
-          e.stopPropagation();
-          if (!window.confirm(`Eliminare la chat "${data.title || "senza titolo"}"?`)) return;
+        delBtn.setAttribute("aria-label", "Elimina chat");
 
+        if (confirmDeleteChatId === id) {
+          delBtn.classList.add("confirming");
+          delBtn.textContent = "Elimina?";
+        } else {
+          delBtn.textContent = "×";
+        }
+
+        delBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+
+          // Primo tocco: chiede conferma inline (niente popup)
+          if (confirmDeleteChatId !== id) {
+            resetDeleteConfirm();
+            confirmDeleteChatId = id;
+            delBtn.classList.add("confirming");
+            delBtn.textContent = "Elimina?";
+            confirmDeleteTimer = setTimeout(() => resetDeleteConfirm(), 3000);
+            return;
+          }
+
+          // Secondo tocco: rimozione istantanea con animazione
+          resetDeleteConfirm();
+          item.classList.add("removing");
           delete localCache[id];
           persistLocalCache();
-          if (id === currentChatId) startNewChat();
-          renderChatListFromCache();
 
-          try {
-            await deleteDoc(doc(db, "chats", id));
-            devLog(`Chat eliminata da Firestore (${id.slice(0, 6)})`, "warn");
-          } catch (err) {
-            devLog(`Errore eliminazione Firestore: ${err.message}`, "err");
+          if (id === currentChatId) {
+            currentChatId = null; currentChatTitle = null; history = []; storedMessages = []; pendingImages = [];
+            renderPreviews();
+            stats = emptyStats(); displayed = { ...stats }; renderStatsSnapshot(displayed);
+            chatEl.innerHTML = `<div id="empty-state">Come posso aiutarti oggi?</div>`;
           }
+
+          setTimeout(() => {
+            item.remove();
+            if (!chatListEl.querySelector(".chat-item")) {
+              chatListEl.innerHTML = `<div class="chat-list-empty">Nessuna chat salvata.</div>`;
+            }
+          }, 180);
+
+          // Sync eliminazione su Firestore in background
+          deleteDoc(doc(db, "chats", id))
+            .then(() => devLog(`Chat eliminata (${id.slice(0, 6)})`, "warn"))
+            .catch((err) => devLog(`Errore eliminazione Firestore: ${err.message}`, "err"));
         });
 
         item.appendChild(info);
