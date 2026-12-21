@@ -10,8 +10,9 @@ export default async function handler(req, res) {
     });
   }
 
-  const { model = "gemini-3.5-flash-lite", payload = {} } = req.body || {};
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const { model = "gemini-3.5-flash-lite", payload = {}, stream = false } = req.body || {};
+  const action = stream ? "streamGenerateContent?alt=sse" : "generateContent";
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:${action}`;
 
   let lastStatus = 500;
   let lastData = { error: { message: "Errore sconosciuto" } };
@@ -27,13 +28,32 @@ export default async function handler(req, res) {
         body: JSON.stringify(payload)
       });
 
-      const data = await response.json();
-      if (response.ok) {
-        return res.status(200).json(data);
+      if (!response.ok) {
+        lastStatus = response.status;
+        lastData = await response.json().catch(() => ({ error: { message: `HTTP ${response.status}` } }));
+        continue;
       }
 
-      lastStatus = response.status;
-      lastData = data;
+      if (stream) {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          "Connection": "keep-alive"
+        });
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          res.write(decoder.decode(value, { stream: true }));
+        }
+        return res.end();
+      }
+
+      const data = await response.json();
+      return res.status(200).json(data);
     } catch (err) {
       lastData = { error: { message: err.message } };
     }
